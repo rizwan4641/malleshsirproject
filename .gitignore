@@ -1,0 +1,10 @@
+.idea/
+*.iml
+target/
+node_modules/
+react-frontend/build/
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+.DS_Store
