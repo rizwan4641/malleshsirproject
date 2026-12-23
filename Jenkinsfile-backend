@@ -1,0 +1,81 @@
+pipeline {
+    agent any
+    tools {
+        jdk 'jdk-8'
+        maven 'maven-3'
+    }
+    environment {
+        AWS_DEFAULT_REGION = 'ap-south-1'
+        AWS_ACCOUNT_ID     = '600138214497'
+        BACKEND_DIR        = 'springboot-backend'
+        S3_BUCKET          = 'rizwan4641-springboot-artifacts-2026'
+        ECR_REPO           = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/rizwan4641/backend-java"
+        IMAGE_TAG          = "v${BUILD_NUMBER}"
+        SONAR_PROJECT_KEY  = 'springboot-backend'
+        SONAR_PROJECT_NAME = 'springboot-backend'
+    }
+    stages {
+        stage('Maven Build') {
+            steps {
+                dir("${BACKEND_DIR}") {
+                    sh 'mvn clean package -DskipTests'
+                }
+            }
+        }
+        stage('SonarQube Code Analysis') {
+            steps {
+                dir("${BACKEND_DIR}") {
+                    withSonarQubeEnv('SonarQube') {
+                        sh """
+                            mvn org.sonarsource.scanner.maven:sonar-maven-plugin:3.11.0.3922:sonar \
+                            -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
+                            -Dsonar.projectName=${SONAR_PROJECT_NAME}
+                        """
+                    }
+                }
+            }
+        }
+        stage('SonarQube Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+        stage('Upload JAR to S3') {
+            steps {
+                dir("${BACKEND_DIR}") {
+                    sh "aws s3 cp target/*.jar s3://${S3_BUCKET}/springboot-backend/${BUILD_NUMBER}/ --region ${AWS_DEFAULT_REGION}"
+                }
+            }
+        }
+        stage('Docker Build') {
+            steps {
+                dir("${BACKEND_DIR}") {
+                    sh "docker build -t ${ECR_REPO}:${IMAGE_TAG} ."
+                }
+            }
+        }
+        stage('Trivy Security Scan') {
+            steps {
+                // Using --exit-code 0 first so you can inspect CVEs; companies set --exit-code 1 to block Critical/High
+                sh "trivy image --severity HIGH,CRITICAL --exit-code 0 ${ECR_REPO}:${IMAGE_TAG}"
+            }
+        }
+        stage('Push to AWS ECR') {
+            steps {
+                sh """
+                    aws ecr get-login-password --region ${AWS_DEFAULT_REGION} | \
+                    docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com
+                    docker push ${ECR_REPO}:${IMAGE_TAG}
+                """
+            }
+        }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: "${BACKEND_DIR}/target/*.jar", fingerprint: true, onlyIfSuccessful: true
+            cleanWs()
+        }
+    }
+}
