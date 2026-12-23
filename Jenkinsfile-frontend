@@ -1,0 +1,83 @@
+pipeline {
+    agent any
+    environment {
+        AWS_DEFAULT_REGION = 'ap-south-1'
+        AWS_ACCOUNT_ID     = '600138214497'
+        FRONTEND_DIR       = 'react-frontend'
+        NODE_OPTIONS       = '--openssl-legacy-provider'
+        S3_BUCKET          = 'rizwan4641-reactjs-artifacts-2026'
+        ECR_REPO           = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/rizwan4641/frontend-reactjs"
+        IMAGE_TAG          = "v${BUILD_NUMBER}"
+        SONAR_PROJECT_KEY  = 'reactjs-frontend'
+        SONAR_PROJECT_NAME = 'reactjs-frontend'
+    }
+    stages {
+        stage('Frontend Build') {
+            steps {
+                dir("${FRONTEND_DIR}") {
+                    sh 'npm install --legacy-peer-deps && npm run build'
+                }
+            }
+        }
+        stage('SonarQube Code Analysis') {
+            steps {
+                dir("${FRONTEND_DIR}") {
+                    script {
+                        def scannerHome = tool 'sonarscanner'
+                        withSonarQubeEnv('SonarQube') {
+                            sh """
+                                ${scannerHome}/bin/sonar-scanner \
+                                -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
+                                -Dsonar.projectName=${SONAR_PROJECT_NAME} \
+                                -Dsonar.sources=src \
+                                -Dsonar.sourceEncoding=UTF-8 \
+                                -Dsonar.exclusions=**/node_modules/**,**/build/**
+                            """
+                        }
+                    }
+                }
+            }
+        }
+        stage('SonarQube Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+        stage('Upload Build to S3') {
+            steps {
+                dir("${FRONTEND_DIR}") {
+                    sh "aws s3 cp build/ s3://${S3_BUCKET}/reactjs-frontend/${BUILD_NUMBER}/ --recursive --region ${AWS_DEFAULT_REGION}"
+                }
+            }
+        }
+        stage('Docker Build') {
+            steps {
+                dir("${FRONTEND_DIR}") {
+                    sh "docker build -t ${ECR_REPO}:${IMAGE_TAG} ."
+                }
+            }
+        }
+        stage('Trivy Security Scan') {
+            steps {
+                sh "trivy image --severity HIGH,CRITICAL --exit-code 0 ${ECR_REPO}:${IMAGE_TAG}"
+            }
+        }
+        stage('Push to AWS ECR') {
+            steps {
+                sh """
+                    aws ecr get-login-password --region ${AWS_DEFAULT_REGION} | \
+                    docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com
+                    docker push ${ECR_REPO}:${IMAGE_TAG}
+                """
+            }
+        }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: "${FRONTEND_DIR}/build/**", fingerprint: true, onlyIfSuccessful: true
+            cleanWs()
+        }
+    }
+}
