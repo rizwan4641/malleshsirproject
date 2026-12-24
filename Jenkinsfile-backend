@@ -27,6 +27,7 @@ pipeline {
                 dir("${BACKEND_DIR}") {
                     withSonarQubeEnv('SonarQube') {
                         sh """
+                            JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 \
                             mvn org.sonarsource.scanner.maven:sonar-maven-plugin:3.11.0.3922:sonar \
                             -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
                             -Dsonar.projectName=${SONAR_PROJECT_NAME}
