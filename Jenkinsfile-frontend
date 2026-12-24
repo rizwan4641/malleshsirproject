@@ -5,6 +5,7 @@ pipeline {
         AWS_ACCOUNT_ID     = '600138214497'
         FRONTEND_DIR       = 'react-frontend'
         NODE_OPTIONS       = '--openssl-legacy-provider'
+        CI                 = 'false'
         S3_BUCKET          = 'rizwan4641-reactjs-artifacts-2026'
         ECR_REPO           = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/rizwan4641/frontend-reactjs"
         IMAGE_TAG          = "v${BUILD_NUMBER}"
