@@ -1,0 +1,12 @@
+image:
+  repository: mariadb
+  tag: "10.11"
+nodeSelector:
+  type: database
+persistence:
+  size: 5Gi
+auth:
+  database: employee_management_system
+  username: appuser
+  password: ChangeMeLab123!
+  rootPassword: RootChangeMeLab123!
